@@ -179,6 +179,14 @@ header b{min-width:0;overflow:hidden;font-size:14px}header b small{letter-spacin
 </section>
 
 <section class="panel" data-p="ai" hidden>
+<h2>🎓 Vidéo quiz animée</h2><p class="mut">Une question par ligne : mot = sens emoji | mot = sens emoji | bonne réponse (1 ou 2) | astuce</p>
+<textarea id="qzText" rows="4">send = envoyer 📤 | sand = sable 🏖️ | 2 | è ≠ a très ouvert
+bin = poubelle 🗑️ | bean = haricot 🫘 | 1 | i court ≠ i long</textarea>
+<div class="row"><div class="col"><label for="qzStyle">Couleurs</label><select id="qzStyle" style="width:100%"><option value="creme">Crème et orange</option><option value="violet">Violet</option><option value="nuit">Nuit</option></select></div><div class="col"><label for="qzMascot">Mascotte</label><select id="qzMascot" style="width:100%"></select></div></div>
+<label for="qzLang">Langue des mots à deviner</label><select id="qzLang"><option value="en">Anglais</option><option value="fr">Français</option></select>
+<label for="qzTitle">Fin de la phrase d’accroche (« On va le… »)</label><input type="text" id="qzTitle" value="vérifier !">
+<label for="qzCta">Message de fin</label><input type="text" id="qzCta" value="Suis-moi pour la suite !">
+<label><input type="checkbox" id="qzVoice" checked> Voix IA (sinon tu enregistres la tienne)</label><button id="qzGo" class="pri">Créer la vidéo quiz</button><p class="mut">Remplace les scènes actuelles (↶ pour revenir).</p>
 <h2>🗣 Texte lu en voix off</h2><textarea id="ttsText" rows="3" placeholder="Écris ton texte, l’IA le lit."></textarea><div class="row"><select id="ttsVoice"></select><button id="ttsGo" class="pri">Créer la voix</button></div><label><input type="checkbox" id="ttsCaps" checked> Afficher aussi le texte en bas</label>
 <p class="mut">La première fois, l’IA se télécharge (environ 60 Mo par voix) : utilise le Wi-Fi.</p>
 <h2>💬 Paroles automatiques</h2><div class="row"><select id="capSrc"><option value="video">Depuis la vidéo de la scène</option><option value="voice">Depuis la voix off</option></select><select id="capLang"><option value="french">Français</option><option value="english">Anglais</option></select><select id="capModel"><option value="Xenova/whisper-base">Précis (≈ 80 Mo)</option><option value="Xenova/whisper-tiny">Léger (≈ 40 Mo)</option></select></div>
@@ -759,6 +767,59 @@ $('auto').onclick=()=>{stop();const p=vp();if(!p||!ok(p)){say('Ajoute d’abord 
   let prev=0,acc=0,used=0;cl.forEach((c,i)=>{let cut=end;if(i<cl.length-1){acc+=w[i];const goal=end*acc/sum,hit=pauses.filter(x=>x>=prev+1&&Math.abs(x-goal)<2.5).sort((a,b)=>Math.abs(a-goal)-Math.abs(b-goal))[0];if(hit)used++;cut=Math.max(prev+1,hit||goal)}c.dur=+clamp(cut-prev,1,60).toFixed(2);prev+=c.dur});
   commit();ui();say('Scènes calées sur la voix ('+used+' pause(s) trouvée(s)).')};
 const _ui2=ui;ui=function(n){migrate();_ui2(n);voiceUi()};
+
+/* ---------- vidéo quiz animée ---------- */
+const QZ={creme:{bg:['#fffdf6','#f1e9d8'],ink:'#1d2238',acc:'#e8591c',ok:'#12915b',card:'#ffffff',alt:'#f2a900'},nuit:{bg:['#1d2450','#0a0d22'],ink:'#ffffff',acc:'#ffb000',ok:'#2ecc8f',card:'#ffffff',alt:'#ff6b6b'},violet:{bg:['#f6f0ff','#e3d4fb'],ink:'#2a1650',acc:'#7b2ff7',ok:'#0f9d7a',card:'#ffffff',alt:'#f0803c'}};
+const back=x=>{x=clamp(x,0,1)-1;return Math.max(0,1+x*x*(2.7*x+1.7))};
+function fit(text,max,size,font){g.font=font.replace('#',size);const w=g.measureText(text).width;if(w>max){size=size*max/w;g.font=font.replace('#',size)}}
+function card(x,y,w,h,k,col,border){g.save();g.translate(x+w/2,y+h/2);g.scale(k,k);g.translate(-w/2,-h/2);g.shadowColor='#0003';g.shadowBlur=24;g.shadowOffsetY=8;g.fillStyle=col;rr(0,0,w,h,22);g.fill();g.shadowColor='transparent';if(border){g.lineWidth=6;g.strokeStyle=border;rr(0,0,w,h,22);g.stroke()}g.restore()}
+/* lettres qui diffèrent entre les deux mots */
+function diffWord(word,other,cx,y,max,ink,col){const f='italic 800 #px "Playfair Display",Georgia,serif';fit(word,max,72,f);g.textAlign='left';let x=cx-g.measureText(word).width/2;let p=0;while(p<word.length&&word[p]===other[p])p++;let s=0;while(s<word.length-p&&word[word.length-1-s]===other[other.length-1-s])s++;
+  for(const [txt,c] of [[word.slice(0,p),ink],[word.slice(p,word.length-s),col],[word.slice(word.length-s),ink]]){g.fillStyle=c;g.fillText(txt,x,y);x+=g.measureText(txt).width}g.textAlign='center'}
+function quizScene(c,t,time){const q=c.quiz,S=QZ[q.style]||QZ.creme,u=Math.min(W/720,H/1280);
+  const gr=g.createRadialGradient(W/2,H*.38,60,W/2,H/2,H*.75);gr.addColorStop(0,S.bg[0]);gr.addColorStop(1,S.bg[1]);g.fillStyle=gr;g.fillRect(0,0,W,H);
+  g.save();g.translate((W-720*u)/2,(H-1280*u)/2);g.scale(u,u);g.textAlign='center';g.textBaseline='middle';
+  const head=(a,b)=>{const k=back(t/.45);g.save();g.translate(360,185);g.scale(k,k);g.fillStyle=S.ink;fit(a,640,48,'800 #px Poppins,system-ui,sans-serif');g.fillText(a,0,-32);g.fillStyle=S.acc;fit(b,640,60,'italic 800 #px "Playfair Display",Georgia,serif');g.fillText(b,0,34);g.restore()};
+  if(q.n&&q.phase!=='intro'&&q.phase!=='outro')for(let i=0;i<q.n;i++)dot(360+(i-(q.n-1)/2)*34,80,10,i<=q.i?S.ok:'#8884');
+  if(q.phase==='intro'){head('On va le',q.title);for(let i=0;i<3;i++){const p=(t*.7+i/3)%1;g.strokeStyle=S.ok;g.globalAlpha=1-p;g.lineWidth=6;g.beginPath();g.arc(360,520,90+p*140,0,7);g.stroke()}g.globalAlpha=1;dot(360,520,100*back(t/.5),S.ok);g.font='100px system-ui';g.fillText('👂',360,525)}
+  else if(q.phase==='outro'){head('Abonne-toi pour','d’autres défis');card(90,400,540,300,back(t/.5),S.card,S.ok);g.fillStyle='#1d2238';g.font='110px system-ui';g.fillText('🎉',360,500);fit(q.cta,470,44,'800 #px Poppins,system-ui,sans-serif');g.fillText(q.cta,360,630)}
+  else{const rev=q.phase==='reveal';if(rev)head('C’était',q.ok?q.b:q.a);else if(q.phase==='ask')head('Quel mot','avez-vous entendu ?');else head('Écoutez','attentivement');
+    [[q.a,q.b,q.ma,q.ea],[q.b,q.a,q.mb,q.eb]].forEach(([w,o,m,e],j)=>{const x=j?375:45,right=rev&&j===q.ok,k=back((t-j*.1)/.45)*(right?1+.025*Math.sin(t*5):1),h=rev?350:165;
+      card(x,300,300,h,k,S.card,rev?(right?S.ok:S.alt):null);if(k<.5)return;diffWord(w,o,x+150,383,260,'#1d2238',rev?(right?S.ok:S.alt):'#1d2238');
+      if(rev){const z=back((t-.25-j*.15)/.5);g.save();g.translate(x+150,500);g.scale(z,z);g.font='110px system-ui';g.fillStyle='#000';g.fillText(e,0,0);g.restore();g.fillStyle='#1d2238';fit(m,270,34,'800 #px Poppins,system-ui,sans-serif');g.fillText(m,x+150,610)}
+      dot(x+292,308,24,right?S.ok:S.alt);g.fillStyle='#fff';g.font='800 28px Poppins,system-ui';g.fillText(right?'✓':'?',x+292,310)});
+    if(q.phase==='listen'){const m=mouthAt(time);g.fillStyle=S.ok;for(let i=0;i<15;i++){const h=10+m*110*(.45+.55*Math.abs(Math.sin(i*1.9+t*9)));rr(160+i*27,570-h/2,16,h,8);g.fill()}for(let i=0;i<3;i++)dot(330+i*30,670,9,i===Math.floor(t*1.5)%3?S.alt:'#8884')}
+    if(q.phase==='ask'){const left=c.dur-t,n=Math.ceil(Math.min(3,left));if(left<=3){const z=1+.35*Math.max(0,left-n+.8);dot(360,590,82,'#fff');g.strokeStyle=S.alt;g.lineWidth=12;g.beginPath();g.arc(360,590,82,-Math.PI/2,-Math.PI/2+Math.PI*2*left/3);g.stroke();g.save();g.translate(360,594);g.scale(z,z);g.fillStyle='#1d2238';g.font='800 76px Poppins,system-ui';g.fillText(n,0,0);g.restore()}}
+    if(rev&&q.tip){const k=back((t-.7)/.4);g.save();g.translate(360,712);g.scale(k,k);fit(q.tip,560,34,'800 #px Poppins,system-ui,sans-serif');const w=g.measureText(q.tip).width+70;g.fillStyle='#1d2238';rr(-w/2,-36,w,72,36);g.fill();g.fillStyle='#fff';g.fillText(q.tip,0,3);g.restore()}}
+  g.restore();
+  drawChar({type:q.mascot,x:.5,y:(H/2-640*u+865*u)/H,s:.62*u/(Math.min(W,H)/720),talk:true},time,q.phase==='ask'?0:mouthAt(time));
+  if(c.nar){const words=c.nar.split(' '),span=Math.max(.6,(c.narDur||c.dur*.8)),now=Math.min(words.length-1,Math.floor(t/span*words.length)),from=Math.floor(now/4)*4,grp=words.slice(from,from+4);g.save();g.textBaseline='middle';fit(grp.join(' '),W*.88,42*u,'800 #px Poppins,system-ui,sans-serif');g.textAlign='left';const sp=g.measureText(' ').width;let x=W/2-g.measureText(grp.join(' ')).width/2;const y=H/2+470*u;
+    grp.forEach((w,i)=>{g.fillStyle=from+i===now?S.ok:S.ink;g.fillText(w,x,y);x+=g.measureText(w).width+sp});g.restore()}}
+const _scene2=scene;
+scene=function(i,t){const c=P.clips[i];if(!c.quiz){_scene2(i,t);return}g.save();g.setTransform(cv.width/W,0,0,cv.height/H,0,0);g.textBaseline='middle';quizScene(c,t,startOf(i)+t);g.restore()};
+function parseQuiz(text){const side=s=>{const m=s.match(/^\s*([^=]+?)\s*=\s*(.+?)\s*$/);if(!m)return null;const e=m[2].match(/\s*(\p{Extended_Pictographic}[\p{Extended_Pictographic}\u200d\ufe0f\p{Emoji_Modifier}]*)$/u);return {w:m[1],m:e?m[2].slice(0,e.index).trim():m[2],e:e?e[1]:'💡'}};
+  return text.split('\n').filter(l=>l.trim()).map(l=>{const p=l.split('|'),a=side(p[0]||''),b=side(p[1]||'');return a&&b?{a,b,ok:(p[2]||'').trim()==='2'?1:0,tip:(p[3]||'').trim()}:null})}
+/* petits sons fabriqués par le code : bip du compte à rebours et carillon de réponse */
+function tone(out,rate,at,freq,len,vol){const s=Math.round(at*rate);for(let i=0;i<len*rate&&s+i<out.length;i++)out[s+i]+=Math.sin(2*Math.PI*freq*i/rate)*vol*Math.min(1,i/200)*Math.exp(-i/rate*6/len)}
+$('qzGo').onclick=task($('qzGo'),async()=>{const rows=parseQuiz($('qzText').value);if(!rows.length||rows.includes(null)){say('Vérifie le format : mot = sens 🍰 | mot = sens 🚽 | 1 | astuce');return}
+  const style=$('qzStyle').value,mascot=$('qzMascot').value,cta=$('qzCta').value.trim()||'Suis-moi !',title=$('qzTitle').value.trim()||'vérifier !',fr=Object.keys(VOICES)[0],wv=$('qzLang').value==='en'?'en_US-hfc_female-medium':fr;
+  const scenes=[{phase:'intro',label:'Intro',min:3,say:[[fr,'On va le '+title]]}];
+  rows.forEach((r,i)=>{const w=[r.a,r.b],good=w[r.ok],bad=w[1-r.ok],base={i,n:rows.length,a:r.a.w,b:r.b.w,ma:r.a.m,mb:r.b.m,ea:r.a.e,eb:r.b.e,ok:r.ok,tip:r.tip};
+    scenes.push({...base,phase:'listen',label:'Écoute '+(i+1),min:3.5,say:[[fr,'Écoutez attentivement.'],[wv,good.w+'.'],[wv,good.w+'.']]},{...base,phase:'ask',label:'Choix '+(i+1),min:4.5,say:[[fr,'Quel mot avez-vous entendu ?']]},{...base,phase:'reveal',label:'Réponse '+(i+1),min:5,say:[[fr,'C’était'],[wv,good.w+'.'],[fr,'Cela signifie '+good.m+'. L’autre mot :'],[wv,bad.w+'.'],[fr,bad.m+'.']]})});
+  scenes.push({phase:'outro',label:'Fin',min:4,say:[[fr,cta]]});
+  const cache=new Map();let voiceOk=$('qzVoice').checked,why='';
+  if(voiceOk)try{const need=[...new Set(scenes.flatMap(s=>s.say.map(([v,t])=>v+'\n'+t)))].sort();let k=0;for(const key of need){say('Voix '+(++k)+' / '+need.length+'…');const [v,t]=key.split('\n');cache.set(key,await speak(t,v))}}catch(e){console.warn(e);voiceOk=false;why=String(e.message||e).slice(0,160)}
+  say('Montage du quiz…');const R=22050;audio();const old=P.clips;P.vparts=[];P.voice=null;P.caps=[];P.vrate=1;P.vclean=false;P.clips=[];let start=0;
+  for(const s of scenes){const lines=voiceOk?s.say.map(([v,t])=>cache.get(v+'\n'+t)):[],speech=lines.reduce((a,b)=>a+b.duration+.25,0),ask=s.phase==='ask',dur=+Math.max(s.min,ask?speech+3.2:speech+.7).toFixed(2),out=new Float32Array(Math.round(dur*R));let at=.2;
+    for(const b of lines){const d=b.getChannelData(0),len=Math.round(b.duration*R),o=Math.round(at*R);for(let j=0;j<len&&o+j<out.length;j++)out[o+j]+=d[Math.floor(j*b.sampleRate/R)]||0;at+=b.duration+.25}
+    if(ask)for(let n=3;n>0;n--)tone(out,R,dur-n,880,.18,.25);if(s.phase==='reveal'){tone(out,R,0,784,.35,.18);tone(out,R,.12,1175,.5,.18)}if(s.phase==='intro')tone(out,R,0,523,.6,.2);
+    const quiz={...s,style,mascot,cta,title};delete quiz.say;delete quiz.nar;delete quiz.min;delete quiz.label;
+    P.clips.push(newClip({title:s.label,dur,theme:'ciment',trans:'fade',anim:'none',quiz,nar:(s.phase==='listen'?s.say.slice(0,1):s.say).map(x=>x[1]).join(' ').replace(/ ([?!:])/g,'\u00a0$1'),narDur:voiceOk?at:dur*.75}));
+    if(voiceOk||ask||s.phase==='reveal'||s.phase==='intro'){const mid=uid(),f=await addFile(new File([wavBlob(out,R)],'quiz.wav',{type:'audio/wav'}),mid);f.kind='audio';P.vparts.push({id:uid(),mid,at:+start.toFixed(2),a:0,b:+dur.toFixed(2),vol:1})}
+    start+=dur}
+  P.vvol=1;P.format='9:16';cur=0;sel=0;vsel=null;T=1;commit();ui();say('Quiz créé : '+rows.length+' question(s), '+Math.round(total())+' s.'+(voiceOk?'':why?' Sans voix IA ('+why+') : enregistre la tienne avec « ● Voix ».':' Enregistre ta voix avec « ● Voix ».'))});
+tool('🎓 Quiz',()=>{openTab('ai');$('sheet').scrollTop=0});$('tools').prepend($('tools').lastElementChild);
+for(const [k,[n]] of Object.entries(CHARS))$('qzMascot').append(mk('option',{value:k,textContent:n}));$('qzMascot').value='bibi';
 </script>
 </body>
 </html>
