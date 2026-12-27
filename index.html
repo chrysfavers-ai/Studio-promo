@@ -41,6 +41,7 @@ canvas#cv{max-width:100%;max-height:100%;background:#000;border-radius:12px;box-
 #time{min-width:92px;font-variant-numeric:tabular-nums}
 </style>
 <style>#tools button{background:none;border-color:transparent;color:var(--mut);padding:3px 9px}#tools{padding-bottom:0}.actions{padding-top:4px;padding-bottom:4px}
+#lv{height:34px}#lv:empty{display:none}#lv .abar{background:#7a3db8;height:32px;line-height:28px;cursor:grab;border:2px solid transparent;overflow:hidden;white-space:nowrap}#lv .abar.on{border-color:#fff}#lm .abar{cursor:grab}
 .cap{display:grid;grid-template-columns:1fr 1fr auto;gap:5px;margin-top:9px}.cap input[type=text]{grid-column:1/-1}.cap input{min-width:0;width:100%}
 .charRow{border:1px solid var(--line);border-radius:12px;padding:9px;margin-top:8px}.charRow b{margin-right:8px}.charRow button{margin-right:5px}.charRow input[type=text]{margin-top:7px}
 .app:has(#sheet:not([hidden])) #tools{display:none}
@@ -164,7 +165,10 @@ header b{min-width:0;overflow:hidden;font-size:14px}header b small{letter-spacin
 <h2>Voix off</h2>
 <p class="mut">« ● Voix » (sous l'aperçu) t'enregistre pendant que la vidéo et la musique jouent, à partir de la position choisie. Mets des écouteurs pour ne pas réenregistrer la musique.</p>
 <input type="file" id="voice" accept="audio/*">
-<div id="voiceCtl" hidden><label for="a_vvol">Volume</label><input type="range" id="a_vvol" min="0" max="2" step="0.05"><label for="a_vstart">Commence à (s)</label><input type="number" id="a_vstart" min="0" step="0.1"><h2>Mixage de la voix</h2><label><input type="checkbox" id="a_vclean"> Enlever le bruit de la voix</label>
+<div id="voiceCtl" hidden><label for="a_vvol">Volume</label><input type="range" id="a_vvol" min="0" max="2" step="0.05"><input type="number" id="a_vstart" hidden><h2>Placer les voix</h2><p class="mut">Glisse un bloc 🎙 sur la timeline, ou règle-le ici.</p><div class="strip" id="vchips"></div><div class="mut" id="p_info"></div>
+<div class="row" style="margin-top:6px"><button id="p_here" class="pri">📍 Placer au curseur</button><button id="p_left">◀ 0,1 s</button><button id="p_right">0,1 s ▶</button><button id="p_cut">✂ Couper</button><button id="p_dup">⧉ Copier</button><button id="p_del">🗑</button></div>
+<label for="p_at">Position dans la vidéo</label><input type="range" id="p_at" min="0" step="0.1"><label for="p_a">Rogner le début</label><input type="range" id="p_a" min="0" step="0.05"><label for="p_b">Rogner la fin</label><input type="range" id="p_b" min="0" step="0.05"><label for="p_vol">Volume de ce morceau</label><input type="range" id="p_vol" min="0" max="2" step="0.05">
+<h2>Mixage de la voix</h2><label><input type="checkbox" id="a_vclean"> Enlever le bruit de la voix</label>
 <label for="vforce">Force du nettoyage</label><input type="range" id="vforce" min="1" max="4" step="0.5">
 <label for="vclear">Voix plus claire</label><input type="range" id="vclear" min="0" max="1" step="0.1">
 <label for="vecho">Écho</label><input type="range" id="vecho" min="0" max="0.8" step="0.1">
@@ -257,21 +261,21 @@ async function denoise(buf,str=2){const N=1024,H=256,win=Float32Array.from({leng
     for(let i=0;i<y.length;i++)y[i]=norm[i]>1e-3?y[i]/norm[i]:x[i]}
   return out}
 async function prepare(){ // nettoie ce qui doit l'être avant lecture
-  const need=[];if(P.voice&&P.vclean)need.push(P.voice);P.clips.forEach(c=>c.media.forEach(m=>m.clean&&need.push(m.mid)));
-  for(const id of need){const f=lib.get(id);const str=id===P.voice?P.vforce||2:2;if(f&&f.buf&&(!f.clean||f.str!==str)){say('Nettoyage du son…');audio();f.clean=await denoise(f.buf,str);f.str=str;say('Bruit réduit.')}}}
+  const need=[];if(P.vclean)(P.vparts||[]).forEach(p=>need.push(p.mid));P.clips.forEach(c=>c.media.forEach(m=>m.clean&&need.push(m.mid)));
+  for(const id of need){const f=lib.get(id);const str=(P.vparts||[]).some(p=>p.mid===id)?P.vforce||2:2;if(f&&f.buf&&(!f.clean||f.str!==str)){say('Nettoyage du son…');audio();f.clean=await denoise(f.buf,str);f.str=str;say('Bruit réduit.')}}}
 let fxNodes=[];
 function voiceChain(){const hp=actx.createBiquadFilter(),pk=actx.createBiquadFilter(),out=actx.createGain(),clear=P.vclear||0,echo=P.vecho||0;hp.type='highpass';hp.frequency.value=clear?95:20;pk.type='peaking';pk.frequency.value=3200;pk.Q.value=.9;pk.gain.value=clear*7;hp.connect(pk).connect(out);out.connect(master);fxNodes.push(out);
   if(echo){const dl=actx.createDelay(1),fb=actx.createGain(),wet=actx.createGain();dl.delayTime.value=.22;fb.gain.value=.35*echo;wet.gain.value=echo;out.connect(dl);dl.connect(fb).connect(dl);dl.connect(wet).connect(master);fxNodes.push(wet)}return hp}
 function play1(buf,vol,when,off,dur,rate=1,loop=false,dest_=null){if(!buf||vol<=0||dur<=0)return null;const s=actx.createBufferSource(),gn=actx.createGain();s.buffer=buf;s.playbackRate.value=rate;s.loop=loop;gn.gain.value=vol;s.connect(gn).connect(dest_||master);
   const o=loop?off%buf.duration:off;if(!loop&&o>=buf.duration)return null;s.start(actx.currentTime+when,o);s.stop(actx.currentTime+when+dur);sources.push(s);return gn}
 function schedule(from){const len=total(),fv=P.voice&&lib.get(P.voice),vbuf=fv&&(P.vclean?fv.clean||fv.buf:fv.buf);
-  if(vbuf&&!mr){const s=P.vstart,r=P.vrate||1,d=vbuf.duration/r;if(s+d>from)play1(vbuf,P.vvol,Math.max(0,s-from),Math.max(0,from-s)*r,Math.min(d-Math.max(0,from-s),len-Math.max(from,s)),r,false,voiceChain())}
+  if(!mr)playVoices(from,len);
   const fm=P.music&&lib.get(P.music);
   if(fm&&fm.buf){const d=fm.buf.duration,a=clamp(P.mstart||0,0,Math.max(0,d-.2)),b=P.mend>a+.2?Math.min(P.mend,d):d,seg=b-a,vat=clamp(P.mat||0,0,len),begin=Math.max(from,vat),loop=P.mloop!==false,passed=begin-vat,end=loop?len:Math.min(len,vat+seg);
     if(begin<end){const src=actx.createBufferSource(),fade=actx.createGain(),duck=actx.createGain(),t0=actx.currentTime,T0=x=>t0+Math.max(0,x-from);src.buffer=fm.buf;src.loop=loop;src.loopStart=a;src.loopEnd=b;src.connect(fade).connect(duck).connect(master);
       const fin=P.mfin||0,fout=P.mfout??1,level=x=>P.mvol*Math.min(fin?clamp((x-vat)/fin,0,1):1,fout?clamp((end-x)/fout,0,1):1);
       fade.gain.setValueAtTime(level(begin),T0(begin));for(let x=begin+.1;x<=end+.001;x+=.1)fade.gain.linearRampToValueAtTime(level(x),T0(x));
-      if(P.duck&&vbuf&&!mr){const va=P.vstart-from,vb=va+vbuf.duration/(P.vrate||1);if(vb>0){if(va<=0)duck.gain.setValueAtTime(.3,t0);else duck.gain.setTargetAtTime(.3,t0+va,.15);duck.gain.setTargetAtTime(1,t0+vb,.3)}}
+      if(P.duck&&!mr)for(const [x,y] of voiceSpans()){const va=x-from,vb=y-from;if(vb>0){if(va<=0)duck.gain.setValueAtTime(.3,t0);else duck.gain.setTargetAtTime(.3,t0+va,.15);duck.gain.setTargetAtTime(1,t0+vb,.3)}}
       src.start(T0(begin),a+(loop?passed%seg:passed));src.stop(T0(end));sources.push(src)}}
   let s=0;for(const c of P.clips){for(const m of c.media){const f=lib.get(m.mid);if(!f||f.kind!=='video'||!f.buf)continue;const a=s+m.at,b=s+(m.len?Math.min(c.dur,m.at+m.len):c.dur);if(b<=from)continue;const skip=Math.max(0,from-a);
       play1(m.clean?f.clean||f.buf:f.buf,m.vol,Math.max(0,a-from),m.trim+skip*m.speed,b-Math.max(a,from),m.speed)}s+=c.dur}}
@@ -486,7 +490,7 @@ async function saveBlob(){try{await downloads.save({filename:'video-studio.'+ext
 $('exp').onclick=async()=>{if($('exp').textContent.includes('Enregistrer')&&blob){saveBlob();return}stop();
   if(!window.MediaRecorder||!cv.captureStream){say('Ce navigateur ne sait pas enregistrer de vidéo. Essaie Chrome à jour.');return}
   const type=['video/mp4;codecs=avc1.42E01E,mp4a.40.2','video/mp4','video/webm;codecs=vp9,opus','video/webm'].find(m=>MediaRecorder.isTypeSupported(m));if(!type){say('Aucun format vidéo pris en charge ici.');return}
-  $('exp').disabled=true;try{await prepare();audio();T=0;render();const stream=cv.captureStream(P.fps||30),f=P.music||P.voice||P.clips.some(c=>c.media.some(m=>lib.get(m.mid)?.buf&&m.vol>0));if(f&&dest)dest.stream.getAudioTracks().forEach(t=>stream.addTrack(t));
+  $('exp').disabled=true;try{await prepare();audio();T=0;render();const stream=cv.captureStream(P.fps||30),f=P.music||P.voice||P.vparts?.length||P.clips.some(c=>c.media.some(m=>lib.get(m.mid)?.buf&&m.vol>0));if(f&&dest)dest.stream.getAudioTracks().forEach(t=>stream.addTrack(t));
     const parts=[],r=new MediaRecorder(stream,{mimeType:type,videoBitsPerSecond:P.q==='1080'?9e6:5e6});r.ondataavailable=e=>e.data.size&&parts.push(e.data);
     r.onstop=async()=>{if(r.cancelled){say('Export annulé.');return}ext=type.includes('mp4')?'mp4':'webm';blob=new Blob(parts,{type:type.split(';')[0]});await dlReady;if(!downloads){say('Téléchargement indisponible dans cette vue.');return}$('exp').textContent='⬇ Enregistrer';say('Vidéo prête ('+ext.toUpperCase()+'). Appuie sur « Enregistrer ».')};
     rec=r;r.start(500);say('Export en cours ('+total().toFixed(0)+' s)… garde la page ouverte.');await start(0)}
@@ -575,8 +579,8 @@ cv.onpointerup=cv.onpointercancel=e=>{pts.delete(e.pointerId);if(!pts.size&&drag
 /* ---------- démarrage ---------- */
 (async()=>{db=await openDb();let s=null;try{s=await idb('state','readonly',o=>o.get('project'))}catch(e){}
   if(s){try{P={...defaults(),...JSON.parse(s)}}catch(e){}
-    const ids=new Set([P.music,P.voice,P.logo,...P.clips.flatMap(c=>c.media.map(m=>m.mid))].filter(Boolean));
-    for(const id of ids){try{const b=await idb('files','readonly',o=>o.get(id));if(b){const f=await addFile(b,id,false);if(id===P.music||id===P.voice)f.kind='audio'}}catch(e){}}}
+    const ids=new Set([P.music,P.voice,P.logo,...(P.vparts||[]).map(p=>p.mid),...P.clips.flatMap(c=>c.media.map(m=>m.mid))].filter(Boolean));
+    for(const id of ids){try{const b=await idb('files','readonly',o=>o.get(id));if(b){const f=await addFile(b,id,false);if(id===P.music||id===P.voice||(P.vparts||[]).some(p=>p.mid===id))f.kind='audio'}}catch(e){}}}
   else{try{const old=JSON.parse(localStorage.getItem('studio-promo'));if(old?.length){const th={Orange:'orange',Nuit:'nuit',Vert:'vert',Violet:'violet'};P.clips=old.map(o=>newClip({title:o.title||'',sub:o.sub||'',dur:o.dur||3,theme:th[o.theme]||'orange'}))}}catch(e){}}
   T=Math.min(1.8,P.clips[0].dur/2);ui();commit()})();
 </script>
@@ -630,10 +634,10 @@ async function speak(text,voiceId){if(window.ttsMock)return window.ttsMock(text,
 function wavBlob(samples,rate){const b=new DataView(new ArrayBuffer(44+samples.length*2)),w=(o,s)=>[...s].forEach((c,i)=>b.setUint8(o+i,c.charCodeAt(0)));w(0,'RIFF');b.setUint32(4,36+samples.length*2,true);w(8,'WAVEfmt ');b.setUint32(16,16,true);b.setUint16(20,1,true);b.setUint16(22,1,true);b.setUint32(24,rate,true);b.setUint32(28,rate*2,true);b.setUint16(32,2,true);b.setUint16(34,16,true);w(36,'data');b.setUint32(40,samples.length*2,true);for(let i=0;i<samples.length;i++)b.setInt16(44+i*2,clamp(samples[i],-1,1)*32767,true);return new Blob([b],{type:'audio/wav'})}
 async function useVoice(blob){const mid=uid(),f=await addFile(new File([blob],'voix-ia.wav',{type:'audio/wav'}),mid);if(!f.buf)throw new Error('son illisible');f.kind='audio';P.voice=mid;P.vclean=false;return f}
 let busy=false;
-const task=(btn,fn)=>async()=>{if(busy){say('Une tâche IA est déjà en cours.');return}busy=true;btn.disabled=true;stop();try{await fn()}catch(e){console.warn(e);say(navigator.onLine===false?'Connexion nécessaire pour télécharger l’IA la première fois.':'L’IA n’a pas pu démarrer sur cet appareil ('+String(e.message||e).slice(0,70)+').')}busy=false;btn.disabled=false};
+const task=(btn,fn)=>async()=>{if(busy){say('Une tâche IA est déjà en cours.');return}busy=true;btn.disabled=true;stop();try{await fn()}catch(e){console.warn(e);say(navigator.onLine===false?'Connexion nécessaire pour télécharger l’IA la première fois.':'L’IA a échoué. Fais une capture : '+String(e.message||e).slice(0,220))}busy=false;btn.disabled=false};
 function extendTo(end){const d=end-total();if(d>0){const c=P.clips[P.clips.length-1];c.dur=+clamp(c.dur+d,.5,60).toFixed(2)}}
 $('ttsGo').onclick=task($('ttsGo'),async()=>{const text=$('ttsText').value.trim();if(!text){say('Écris d’abord le texte à lire.');return}say('Préparation de la voix…');
-  const b=await speak(text,$('ttsVoice').value);await useVoice(wavBlob(b.getChannelData(0),b.sampleRate));P.vstart=0;const dur=b.duration/(P.vrate||1);extendTo(dur+.3);if($('ttsCaps').checked)P.caps=splitCaps(text,0,dur);commit();ui();say('Voix créée ('+dur.toFixed(1)+' s). Appuie sur « Lire ».')});
+  let b;try{b=await speak(text,$('ttsVoice').value)}catch(err){if($('ttsVoice').value===Object.keys(VOICES)[0])throw err;say('Voix indisponible, essai avec la voix femme…');b=await speak(text,Object.keys(VOICES)[0])}const at0=T>=total()-.5?0:+T.toFixed(2);await useVoice(wavBlob(b.getChannelData(0),b.sampleRate));P.vstart=at0;const dur=b.duration/(P.vrate||1);extendTo(at0+dur+.3);if($('ttsCaps').checked)P.caps=[...(P.caps||[]).filter(c=>c.e<=at0||c.s>=at0+dur),...splitCaps(text,at0,at0+dur)].sort((x,y)=>x.s-y.s);commit();ui();say('Voix créée ('+dur.toFixed(1)+' s). Appuie sur « Lire ».')});
 
 /* ---------- dessin animé à partir d'un dialogue ---------- */
 const who=n=>{n=n.toLowerCase();return Object.keys(CHARS).find(k=>n.startsWith(k))};
@@ -643,7 +647,7 @@ $('toonGo').onclick=task($('toonGo'),async()=>{const lines=$('toonText').value.s
   if(withVoice)for(let i=0;i<lines.length;i++){say('Voix '+(i+1)+' / '+lines.length+'…');const b=await speak(lines[i].t,CHARS[lines[i].k][2]);rate=rate||b.sampleRate;let d=b.getChannelData(0);if(b.sampleRate!==rate){const n=new Float32Array(Math.round(d.length*rate/b.sampleRate));for(let j=0;j<n.length;j++)n[j]=d[Math.floor(j*b.sampleRate/rate)];d=n}bufs.push(d)}
   const clips=lines.map((l,i)=>{const dur=withVoice?bufs[i].length/rate+.4:clamp(l.t.length*.07+1,2,8),people=cast.includes(l.k)?cast:[l.k,cast[0]];
     return newClip({theme,anim:'none',trans:'none',dur:+dur.toFixed(3),chars:people.map((k,j)=>({type:k,x:people.length<2?.5:j?.73:.27,y:.66,s:1.15,talk:k===l.k,say:k===l.k?l.t:''}))})});
-  P.clips=clips;cur=0;sel=0;P.caps=[];P.vrate=1;
+  P.clips=clips;cur=0;sel=0;P.caps=[];P.vrate=1;P.vparts=[];
   if(withVoice){const out=new Float32Array(clips.reduce((a,c)=>a+Math.round(c.dur*rate),0));let o=0;clips.forEach((c,i)=>{out.set(bufs[i],o);o+=Math.round(c.dur*rate)});await useVoice(wavBlob(out,rate));P.vstart=0}else P.voice=null;
   commit();T=.5;ui();say('Dessin animé créé : '+clips.length+' scène(s). Appuie sur « Lire » (↶ pour revenir).')});
 
@@ -655,7 +659,7 @@ function transcribe(samples,model,lang){if(window.asrMock)return window.asrMock(
   w.onerror=e=>{end();rej(new Error(e.message||'module indisponible'))};w.postMessage({a:samples,model,lang},[samples.buffer])})}
 async function to16k(buf,from,len){const n=Math.max(1,Math.ceil(len*16000)),o=new OfflineAudioContext(1,n,16000),s=o.createBufferSource();s.buffer=buf;s.connect(o.destination);s.start(0,from,len);return (await o.startRendering()).getChannelData(0).slice()}
 $('capGo').onclick=task($('capGo'),async()=>{const src=$('capSrc').value;let buf,from=0,len,at0,rate=1;
-  if(src==='voice'){const f=P.voice&&lib.get(P.voice);if(!f?.buf){say('Ajoute ou enregistre d’abord une voix.');return}buf=f.buf;rate=P.vrate||1;at0=P.vstart;len=buf.duration}
+  if(src==='voice'){const p=vp();if(!p||!ok(p)){say('Ajoute ou enregistre d’abord une voix.');return}buf=ok(p);rate=P.vrate||1;at0=p.at;from=p.a;len=p.b-p.a}
   else{const m=C().media.find(m=>lib.get(m.mid)?.kind==='video'&&lib.get(m.mid).buf);if(!m){say('Choisis une scène qui contient une vidéo avec du son.');return}buf=lib.get(m.mid).buf;rate=m.speed;from=Math.min(m.trim,buf.duration-.1);at0=startOf(cur)+m.at;len=Math.min(buf.duration-from,((m.len||C().dur-m.at))*rate)}
   say('Préparation de l’écoute…');const chunks=await transcribe(await to16k(buf,from,len),$('capModel').value,$('capLang').value),end=at0+len/rate;
   const found=[];for(const c of chunks){const s=at0+(c.timestamp[0]||0)/rate,e=c.timestamp[1]!=null?at0+c.timestamp[1]/rate:end;if(c.text.trim())found.push(...splitCaps(c.text,s,Math.min(e,end)))}
@@ -714,6 +718,47 @@ ui=function(n){prefs();_ui(n);musicUi();capList();charList();
   for(const [id,v] of [['vforce',P.vforce||2],['vrate',P.vrate||1],['vclear',P.vclear||0],['vecho',P.vecho||0],['sPx',P.px||44],['sSheet',P.sheetH||'moyen'],['sFps',P.fps||30],['capStyle',P.capStyle||'boite'],['capSize',P.capSize||1],['capY',P.capY||.8]])if(document.activeElement!==$(id))$(id).value=v;
   $('sGuides').checked=!!P.guides;$('sHide').checked=!!P.hideTools};
 for(const [k,v] of Object.entries(VOICES))$('ttsVoice').append(mk('option',{value:k,textContent:v}));
+
+/* ---------- morceaux de voix déplaçables ---------- */
+let vsel=null;
+const vdur=p=>(p.b-p.a)/(P.vrate||1);
+function migrate(){P.vparts=P.vparts||[];const f=P.voice&&lib.get(P.voice);if(f?.buf){const p={id:uid(),mid:P.voice,at:+(P.vstart||0).toFixed(2),a:0,b:+f.buf.duration.toFixed(2),vol:1};P.vparts.push(p);vsel=p.id;P.voice=null;P.vstart=0}}
+const vp=()=>(P.vparts||[]).find(p=>p.id===vsel)||(P.vparts||[])[0];
+const ok=p=>lib.get(p.mid)?.buf;
+const voiceSpans=()=>(P.vparts||[]).filter(ok).map(p=>[p.at,p.at+vdur(p)]).sort((a,b)=>a[0]-b[0]);
+const vbufOf=p=>{const f=lib.get(p.mid);return P.vclean?f.clean||f.buf:f.buf};
+function playVoices(from,len){const r=P.vrate||1;for(const p of P.vparts||[]){if(!ok(p))continue;const d=vdur(p),skip=Math.max(0,from-p.at),dur=Math.min(d-skip,len-Math.max(from,p.at));if(dur>0)play1(vbufOf(p),P.vvol*(p.vol??1),Math.max(0,p.at-from),p.a+skip*r,dur,r,false,voiceChain())}}
+mouthAt=function(time){const l=(P.vparts||[]).filter(ok);if(!l.length)return Math.max(0,Math.sin(time*14))*.7;for(const p of l){const x=time-p.at;if(x>=0&&x<vdur(p))return env(lib.get(p.mid).buf)[Math.floor((p.a+x*(P.vrate||1))/.05)]||0}return 0};
+/* les sous-titres suivent le morceau déplacé */
+function capsIn(p){return (P.caps||[]).filter(c=>c.s>=p.at-.05&&c.s<p.at+vdur(p))}
+function moveTo(p,at){at=+clamp(at,0,Math.max(0,total()-.2)).toFixed(2);const d=at-p.at;if(!d)return;capsIn(p).forEach(c=>{c.s=+(c.s+d).toFixed(2);c.e=+(c.e+d).toFixed(2)});p.at=at}
+function dragBar(el,onMove){el.style.touchAction='none';el.addEventListener('pointerdown',e=>{e.stopPropagation();stop();el.setPointerCapture(e.pointerId);const x0=e.clientX;let moved=false;const start=onMove();
+  const mv=ev=>{const dx=ev.clientX-x0;if(Math.abs(dx)>4)moved=true;if(moved){const v=Math.max(0,start.at+dx/PX);el.style.left=v*PX+'px';start.v=v}};
+  const up=()=>{el.removeEventListener('pointermove',mv);el.removeEventListener('pointerup',up);el.removeEventListener('pointercancel',up);start.done(moved?start.v:null)};
+  el.addEventListener('pointermove',mv);el.addEventListener('pointerup',up);el.addEventListener('pointercancel',up)})}
+function lanes(){const lv=$('lv');lv.replaceChildren(...(P.vparts||[]).filter(ok).map((p,i)=>{const d=mk('div',{className:'abar vbar'+(p.id===vp()?.id?' on':''),textContent:'🎙 '+(i+1)+' ↔'});d.style.left=p.at*PX+'px';d.style.width=Math.max(24,vdur(p)*PX)+'px';
+    dragBar(d,()=>({at:p.at,done(v){vsel=p.id;if(v!=null){moveTo(p,v);commit();say('Voix '+(i+1)+' placée à '+p.at.toFixed(1)+' s.')}else openTab('audio');ui(true)}}));return d}));
+  const m=$('lm').firstElementChild;if(m)dragBar(m,()=>({at:P.mat||0,done(v){if(v!=null){P.mat=+clamp(v,0,total()-.5).toFixed(1);commit();say('La musique commence à '+P.mat+' s.')}else openTab('audio');ui(true)}}))}
+const _timeline=timeline;timeline=function(){_timeline();lanes()};
+function voiceUi(){const l=(P.vparts||[]).filter(ok),p=vp();$('voiceCtl').hidden=!l.length;$('vchips').replaceChildren(...l.map((x,i)=>{const b=mk('button',{textContent:'🎙 '+(i+1)+' · '+x.at.toFixed(1)+' s',className:x.id===p?.id?'on':''});b.onclick=()=>{stop();vsel=x.id;T=x.at;ui(true)};return b}));
+  if(!p||!ok(p))return;const max=+ok(p).duration.toFixed(2);for(const [id,v,m] of [['p_at',p.at,total()],['p_a',p.a,max],['p_b',p.b,max],['p_vol',p.vol??1,2]]){$(id).max=m;if(document.activeElement!==$(id))$(id).value=v}
+  $('p_info').textContent='Début à '+p.at.toFixed(1)+' s, durée '+vdur(p).toFixed(1)+' s'}
+const live=(id,fn)=>$(id).addEventListener('input',e=>{const p=vp();if(!p)return;stop();fn(p,+e.target.value);later();timeline();voiceUi()});
+live('p_at',moveTo);live('p_a',(p,v)=>p.a=+Math.min(v,p.b-.2).toFixed(2));live('p_b',(p,v)=>p.b=+Math.max(v,p.a+.2).toFixed(2));live('p_vol',(p,v)=>p.vol=v);
+const onPart=(id,fn)=>$(id).onclick=()=>{const p=vp();if(!p){say('Ajoute d’abord une voix.');return}stop();fn(p);commit();ui(true)};
+onPart('p_here',p=>moveTo(p,T));onPart('p_left',p=>moveTo(p,p.at-.1));onPart('p_right',p=>moveTo(p,p.at+.1));
+onPart('p_cut',p=>{const x=(T-p.at)*(P.vrate||1);if(x<.2||x>p.b-p.a-.2){say('Place la ligne blanche à l’intérieur de cette voix.');return}const n={...p,id:uid(),a:+(p.a+x).toFixed(2),at:+T.toFixed(2)};p.b=n.a;P.vparts.push(n);vsel=n.id;say('Voix coupée en deux.')});
+onPart('p_dup',p=>{const n={...p,id:uid(),at:+Math.min(p.at+vdur(p),total()-.2).toFixed(2)};P.vparts.push(n);vsel=n.id});
+onPart('p_del',p=>{P.vparts=P.vparts.filter(x=>x!==p);vsel=null});
+$('rmVoice').onclick=()=>{stop();P.vparts=[];P.voice=null;commit();ui()};
+$('vTest').onclick=async()=>{if(preview){stopPreview();return}const p=vp();if(!p||!ok(p))return;stop();await prepare();audio();preview=actx.createBufferSource();preview.buffer=vbufOf(p);preview.playbackRate.value=P.vrate||1;const gn=actx.createGain();gn.gain.value=P.vvol*(p.vol??1);preview.connect(gn).connect(voiceChain());preview.onended=()=>{preview=null;stopPreview()};preview.start(0,p.a,p.b-p.a);$('vTest').textContent='■ Arrêter'};
+$('tap').onclick=()=>{stop();if(!P.music&&!(P.vparts||[]).length){say('Ajoute d’abord une musique ou une voix.');return}tap={i:0,orig:P.clips.map(c=>c.dur)};$('next').hidden=false;$('next').textContent=P.clips.length>1?'Scène suivante ➜':'Terminer ✓';P.clips[0].dur=60;start(0)};
+$('auto').onclick=()=>{stop();const p=vp();if(!p||!ok(p)){say('Ajoute d’abord une voix off.');return}
+  const b=ok(p),r=P.vrate||1,e=env(b).slice(Math.floor(p.a/.05),Math.ceil(p.b/.05)),th=.12,pauses=[];let q=0;e.forEach((v,i)=>{if(v<th)q++;else{if(q>=5&&i>q)pauses.push(p.at+(i-q/2)*.05/r);q=0}});
+  const end=p.at+vdur(p)+.4,cl=P.clips,w=cl.map(c=>(c.title+' '+c.sub).length+8),sum=w.reduce((a,b)=>a+b,0);if(end<cl.length){say('La voix est trop courte pour '+cl.length+' scènes.');return}
+  let prev=0,acc=0,used=0;cl.forEach((c,i)=>{let cut=end;if(i<cl.length-1){acc+=w[i];const goal=end*acc/sum,hit=pauses.filter(x=>x>=prev+1&&Math.abs(x-goal)<2.5).sort((a,b)=>Math.abs(a-goal)-Math.abs(b-goal))[0];if(hit)used++;cut=Math.max(prev+1,hit||goal)}c.dur=+clamp(cut-prev,1,60).toFixed(2);prev+=c.dur});
+  commit();ui();say('Scènes calées sur la voix ('+used+' pause(s) trouvée(s)).')};
+const _ui2=ui;ui=function(n){migrate();_ui2(n);voiceUi()};
 </script>
 </body>
 </html>
